@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+config/name="Relay Yard"
+run/main_scene="res://arena.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1152
+window/size/viewport_height=648
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.031, 0.049, 0.067, 1)
