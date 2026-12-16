@@ -3,14 +3,23 @@ extends Node3D
 const Geometry = preload("res://geometry.gd")
 const LIMIT := Vector2(12.0, 8.0)
 
+const Player = preload("res://player.gd")
 const Chaser = preload("res://chaser.gd")
 const Hud = preload("res://hud.gd")
+const XpShard = preload("res://xp_shard.gd")
 const RUN_LENGTH := 60.0
 const MAX_HEALTH := 5
 
 var chasers: Array[Node3D] = []
 var elapsed := 0.0
 var health := MAX_HEALTH
+var level := 1
+var xp := 0
+var xp_goal := 3
+var shot_damage := 1
+var shot_interval := 0.44
+var choosing_upgrade := false
+var shards: Array[XpShard] = []
 var kills := 0
 var spawn_timer := 0.65
 var shot_timer := 0.0
@@ -20,7 +29,7 @@ var spawn_offset := 0
 var finished := false
 var hud := Hud.new()
 
-@onready var player: Node3D = $Player
+@onready var player: Player = $Player
 
 
 func _ready() -> void:
@@ -28,6 +37,8 @@ func _ready() -> void:
 	spawn_offset = randi_range(0, 3)
 	add_child(hud)
 	hud.restart_requested.connect(restart_run)
+	hud.upgrade_selected.connect(apply_upgrade)
+	hud.update_xp(level, xp, xp_goal)
 	hud.update_run(RUN_LENGTH, health, MAX_HEALTH, kills)
 
 
@@ -60,7 +71,7 @@ func build_yard() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if finished:
+	if finished or choosing_upgrade:
 		return
 
 	elapsed = minf(RUN_LENGTH, elapsed + delta)
@@ -88,6 +99,8 @@ func _physics_process(delta: float) -> void:
 	hud.update_run(RUN_LENGTH - elapsed, health, MAX_HEALTH, kills)
 	if health <= 0 or elapsed >= RUN_LENGTH:
 		finish_run(health > 0)
+		return
+	collect_shards(delta)
 
 
 func spawn_chaser() -> void:
@@ -118,13 +131,63 @@ func fire_at_nearest() -> void:
 	if target == null:
 		return
 
-	shot_timer = 0.44
+	shot_timer = shot_interval
 	draw_shot(player.position + Vector3.UP * 0.47, target.position + Vector3.UP * 0.44)
-	target.health -= 1
+	target.health -= shot_damage
 	if target.health <= 0:
+		drop_shard(target.position)
 		chasers.erase(target)
 		target.queue_free()
 		kills += 1
+
+
+func drop_shard(at: Vector3) -> void:
+	var shard := XpShard.new()
+	shard.position = at
+	add_child(shard)
+	shards.append(shard)
+
+
+func collect_shards(delta: float) -> void:
+	for index in range(shards.size() - 1, -1, -1):
+		var shard := shards[index]
+		if not shard.try_collect(player.position, delta):
+			continue
+		shards.remove_at(index)
+		shard.queue_free()
+		xp += 1
+
+		if xp >= xp_goal:
+			xp -= xp_goal
+			xp_goal += 2
+			level += 1
+			choosing_upgrade = true
+			get_tree().paused = true
+			hud.update_xp(level, xp, xp_goal)
+			hud.show_upgrades(level)
+			return
+
+		hud.update_xp(level, xp, xp_goal)
+
+
+func apply_upgrade(choice: Hud.Upgrade) -> void:
+	if not choosing_upgrade or finished:
+		return
+
+	match choice:
+		Hud.Upgrade.DAMAGE:
+			shot_damage += 1
+		Hud.Upgrade.FIRE_RATE:
+			shot_interval *= 0.8
+			shot_timer = minf(shot_timer, shot_interval)
+		Hud.Upgrade.MOVEMENT:
+			player.speed += 0.9
+		_:
+			return
+
+	choosing_upgrade = false
+	hud.hide_upgrades()
+	get_tree().paused = false
 
 
 func draw_shot(from: Vector3, toward: Vector3) -> void:

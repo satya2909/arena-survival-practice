@@ -8,10 +8,12 @@ Open `project.godot` in Godot 4.8 and press F5. Move with **WASD** or the **arro
 
 The game uses GDScript and the Compatibility renderer. All geometry is built from Godot primitives.
 
+Eliminations drop purple XP shards. Move near them to collect them. On level-up, the run pauses while you choose power, fire rate, or movement speed. Click an upgrade or press **1**, **2**, or **3**.
+
 ## Milestones
 
 - [x] Fixed camera and movement in a bounded arena.
 - [x] Chasers, one auto-firing weapon, and a 60-second run.
 - [x] Health, timer, and elimination HUD with results and restart.
-- [ ] XP and upgrades.
+- [x] XP and upgrades.
 - [ ] Browser export and playtest.
