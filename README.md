@@ -10,10 +10,21 @@ The game uses GDScript and the Compatibility renderer. All geometry is built fro
 
 Eliminations drop purple XP shards. Move near them to collect them. On level-up, the run pauses while you choose power, fire rate, or movement speed. Click an upgrade or press **1**, **2**, or **3**.
 
+## Browser build
+
+In Godot 4.8, open **Editor > Manage Export Templates** and install the matching templates. Open **Project > Export**, select **Web**, click **Export Project**, and save to `builds/web/index.html`.
+
+Serve the export folder over HTTP. For a local check with Python installed, run this from the project directory and open http://127.0.0.1:8000/ in your browser.
+
+```powershell
+python -m http.server 8000 --bind 127.0.0.1 --directory builds/web
+```
+
 ## Milestones
 
 - [x] Fixed camera and movement in a bounded arena.
 - [x] Chasers, one auto-firing weapon, and a 60-second run.
 - [x] Health, timer, and elimination HUD with results and restart.
 - [x] XP and upgrades.
-- [ ] Browser export and playtest.
+- [x] Browser export preset.
+- [ ] Browser playtest.
