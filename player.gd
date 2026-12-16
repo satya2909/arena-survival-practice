@@ -1,9 +1,10 @@
 extends Node3D
 
 const Geometry = preload("res://geometry.gd")
-const SPEED := 7.2
+const BASE_SPEED := 7.2
 const BOUNDS := Vector2(12.0, 8.0)
 
+var speed := BASE_SPEED
 var model := Node3D.new()
 
 
@@ -18,8 +19,8 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
-	position.x = clampf(position.x + input.x * SPEED * delta, -BOUNDS.x, BOUNDS.x)
-	position.z = clampf(position.z + input.y * SPEED * delta, -BOUNDS.y, BOUNDS.y)
+	position.x = clampf(position.x + input.x * speed * delta, -BOUNDS.x, BOUNDS.x)
+	position.z = clampf(position.z + input.y * speed * delta, -BOUNDS.y, BOUNDS.y)
 	if input.length_squared() > 0.0:
 		model.rotation.y = lerp_angle(model.rotation.y, atan2(-input.x, -input.y), minf(1.0, delta * 16.0))
 
