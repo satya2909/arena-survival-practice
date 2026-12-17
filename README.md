@@ -12,6 +12,8 @@ Eliminations drop purple XP shards. Move near them to collect them. On level-up,
 
 In bot co-op, the purple teammate moves and fights on its own. Both fighters collect XP for the team. At level-up, the bot chooses its own upgrade and the run pauses while you choose yours. You win if either teammate survives all 60 seconds.
 
+Press **C** or use the camera button to switch between **Tactical** and **Angled** views. In a friend room, each player can choose their own view.
+
 ## Play with a friend
 
 Start the room server from the project directory with Godot 4.8:
@@ -20,7 +22,7 @@ Start the room server from the project directory with Godot 4.8:
 godot --headless --path . -- --serve --port 8910
 ```
 
-Open **Play with a Friend** in two game windows and enter the same server address. Use `ws://127.0.0.1:8910` when both windows are on the server PC. On a LAN, use the server PC's reachable LAN address and port.
+Open **Play with a Friend** in two game windows and check the server address under **Connection settings**. Use `ws://127.0.0.1:8910` when both windows are on the server PC. On a LAN, use the server PC's reachable LAN address and port.
 
 1. The host selects **Create room** and shares the server address and six-character code.
 2. The friend enters the code and selects **Join room**.
@@ -30,7 +32,7 @@ Both players share XP and choose their own upgrades. At a level-up, the match wa
 
 ### Browser invites over the internet
 
-Host the exported game over HTTPS and run the Godot room server on a reachable host. Route `wss://your-game-host/relay-yard` to the room server through a reverse proxy with WebSocket upgrades enabled. The browser build defaults to that path on its own host. If the server uses a different host or path, put the full `wss://` address in the lobby's server field. **Copy invite link** includes both the address and room code. Friends can open it and select **Join room**.
+Host the exported game over HTTPS and run the Godot room server on a reachable host. Route `wss://your-game-host/relay-yard` to the room server through a reverse proxy with WebSocket upgrades enabled. The browser build defaults to that path on its own host. If the server uses a different host or path, open **Connection settings** and enter the full `wss://` address. **Copy invite link** includes both the address and room code. Friends can open it and select **Join room**.
 
 ## Browser build
 

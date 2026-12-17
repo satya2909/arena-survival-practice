@@ -59,6 +59,7 @@ func _ready() -> void:
 		open_friend_game.call_deferred()
 		return
 	add_child(hud)
+	hud.bind_camera($Camera3D)
 	hud.mode_selected.connect(start_run)
 	hud.friend_requested.connect(open_friend_game)
 	hud.menu_requested.connect(restart_to_menu)
@@ -135,6 +136,7 @@ func start_run(with_bot: bool) -> void:
 		add_child(bot)
 		fighters.append(bot)
 	hud.hide_menu()
+	hud.show_run()
 	update_hud()
 
 
@@ -147,16 +149,18 @@ func update_hud() -> void:
 
 func build_yard() -> void:
 	var floor_color := Color("#233943")
-	var track_color := Color("#38545c")
+	var track_color := Color("#40565e")
 	var steel := Color("#17232e")
 	var circuit := Color("#4b837e")
 	var marker := Color("#e0ad65")
 	Geometry.box(self, Vector3(0, -0.5, 0), Vector3(27, 0.8, 19), steel)
 	Geometry.box(self, Vector3(0, -0.1, 0), Vector3(25, 0.2, 17), floor_color)
 	for x in range(-10, 11, 2):
-		Geometry.box(self, Vector3(x, 0.008, 0), Vector3(0.025, 0.014, 16), track_color)
+		var line := Geometry.box(self, Vector3(x, 0.010, 0), Vector3(0.025, 0.004, 16), track_color, true)
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for z in range(-6, 7, 2):
-		Geometry.box(self, Vector3(0, 0.009, z), Vector3(24, 0.014, 0.025), track_color)
+		var line := Geometry.box(self, Vector3(0, 0.013, z), Vector3(24, 0.004, 0.025), track_color, true)
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	for side in [-1, 1]:
 		Geometry.box(self, Vector3(0, 0.02, side * 8.2), Vector3(24.5, 0.03, 0.10), circuit, true)
@@ -170,7 +174,12 @@ func build_yard() -> void:
 		self, Vector3(0, 0.018, 0), 1.5, 1.5, 0.018, 8, circuit
 	)
 	landing_pad.rotation_degrees.y = 22.5
-	Geometry.cylinder(self, Vector3(0, 0.031, 0), 1.37, 1.37, 0.018, 8, floor_color)
+	var center: MeshInstance3D = Geometry.cylinder(
+		self, Vector3(0, 0.031, 0), 1.37, 1.37, 0.018, 8, floor_color
+	)
+	center.rotation_degrees.y = 22.5
+	landing_pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	center.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _physics_process(delta: float) -> void:

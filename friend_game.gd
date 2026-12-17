@@ -21,6 +21,11 @@ var input_timer := 0.0
 var current_code := ""
 
 var lobby: ColorRect
+var join_form: VBoxContainer
+var connection_settings: VBoxContainer
+var room_panel: VBoxContainer
+var room_code_label: Label
+var room_count_label: Label
 var endpoint_field: LineEdit
 var code_field: LineEdit
 var status: Label
@@ -36,6 +41,7 @@ func _ready() -> void:
 	view.set("replica", true)
 	add_child(view)
 	add_child(hud)
+	hud.bind_camera(view.get_node("Camera3D"))
 	hud.upgrade_selected.connect(send_upgrade)
 	hud.menu_requested.connect(back_to_menu)
 	hud.update_run(60.0, Player.MAX_HEALTH, Player.MAX_HEALTH, 0, -1)
@@ -48,6 +54,7 @@ func _ready() -> void:
 	var invite := FriendNetwork.browser_query()
 	if invite.has("room"):
 		code_field.text = invite["room"]
+		join_button.grab_focus()
 	if invite.has("server"):
 		endpoint_field.text = invite["server"]
 
@@ -69,57 +76,91 @@ func build_lobby() -> void:
 	lobby.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var card := hud.panel()
-	card.custom_minimum_size.x = 496
+	card.custom_minimum_size.x = 520
 	center.add_child(card)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 14)
 	card.add_child(column)
-	column.add_child(hud.label("Play with a Friend", 30, Hud.MINT))
-	column.add_child(hud.label("Server address", 13, Hud.DIM))
-	endpoint_field = LineEdit.new()
-	endpoint_field.max_length = 512
-	endpoint_field.text = default_endpoint()
-	column.add_child(endpoint_field)
-	column.add_child(hud.label("Room code", 13, Hud.DIM))
+	column.add_child(hud.label("Play with a Friend", 34, Hud.INK))
+
+	join_form = VBoxContainer.new()
+	join_form.add_theme_constant_override("separation", 8)
+	column.add_child(join_form)
+	join_form.add_child(hud.label("ROOM CODE", 12, Hud.DIM))
 	code_field = LineEdit.new()
 	code_field.max_length = 6
-	code_field.placeholder_text = "Enter a friend's code to join"
+	code_field.custom_minimum_size.y = 42
+	code_field.placeholder_text = "Enter your friend's six-character code"
 	code_field.text_submitted.connect(func(_value: String) -> void: join_room())
-	column.add_child(code_field)
+	join_form.add_child(code_field)
 
 	var actions := HBoxContainer.new()
-	column.add_child(actions)
-	create_button = make_button("Create room", create_room)
+	actions.add_theme_constant_override("separation", 8)
+	join_form.add_child(actions)
 	join_button = make_button("Join room", join_room)
-	for button in [create_button, join_button]:
+	create_button = make_button("Create room", create_room, true)
+	for button in [join_button, create_button]:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		actions.add_child(button)
 
+	var settings_button := make_button("Connection settings", toggle_connection_settings)
+	settings_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	join_form.add_child(settings_button)
+	connection_settings = VBoxContainer.new()
+	join_form.add_child(connection_settings)
+	connection_settings.add_child(hud.label("SERVER ADDRESS", 12, Hud.DIM))
+	endpoint_field = LineEdit.new()
+	endpoint_field.max_length = 512
+	endpoint_field.custom_minimum_size.y = 40
+	endpoint_field.text = default_endpoint()
+	connection_settings.add_child(endpoint_field)
+	connection_settings.hide()
+
+	room_panel = VBoxContainer.new()
+	room_panel.add_theme_constant_override("separation", 10)
+	column.add_child(room_panel)
+	var room_card := hud.panel()
+	room_panel.add_child(room_card)
+	var room_summary := VBoxContainer.new()
+	room_card.add_child(room_summary)
+	room_summary.add_child(hud.label("ROOM CODE", 12, Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	room_code_label = hud.label("", 44, Hud.MINT, HORIZONTAL_ALIGNMENT_CENTER)
+	room_summary.add_child(room_code_label)
+	room_count_label = hud.label("", 15, Hud.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	room_summary.add_child(room_count_label)
+
 	var room_actions := HBoxContainer.new()
-	column.add_child(room_actions)
+	room_actions.add_theme_constant_override("separation", 8)
+	room_panel.add_child(room_actions)
 	copy_button = make_button(
 		"Copy invite link" if OS.has_feature("web") else "Copy room code", copy_invite
 	)
-	start_button = make_button("Start run", func() -> void: FriendNetwork.start_match.rpc_id(1))
+	start_button = make_button("Start run", func() -> void: FriendNetwork.start_match.rpc_id(1), true)
 	for button in [copy_button, start_button]:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.hide()
 		room_actions.add_child(button)
-	status = hud.label("Create a room or enter an invite code.", 14, Hud.INK)
-	status.custom_minimum_size.x = 458
+	room_panel.hide()
+
+	status = hud.label("", 14, Hud.DIM)
+	status.custom_minimum_size.x = 460
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.hide()
 	column.add_child(status)
 	column.add_child(make_button("Back to menu", back_to_menu))
 	lobby.show()
 	create_button.grab_focus()
 
 
-func make_button(title: String, action: Callable) -> Button:
-	var button := Button.new()
-	button.text = title
-	button.custom_minimum_size.y = 38
+func make_button(title: String, action: Callable, primary := false) -> Button:
+	var button := hud.styled_button(title, primary)
 	button.pressed.connect(action)
 	return button
+
+
+func toggle_connection_settings() -> void:
+	connection_settings.visible = not connection_settings.visible
+	if connection_settings.visible:
+		endpoint_field.grab_focus()
 
 
 func default_endpoint() -> String:
@@ -136,26 +177,26 @@ func create_room() -> void:
 
 func join_room() -> void:
 	if code_field.text.strip_edges().length() != 6:
-		status.text = "Enter the six-character room code."
+		show_status("Enter the six-character room code.")
 		return
 	FriendNetwork.open_room(endpoint_field.text, code_field.text)
 
 
 func on_room_changed(code: String, player_count: int, is_host: bool) -> void:
 	current_code = code
-	code_field.text = code
-	endpoint_field.editable = false
-	code_field.editable = false
-	create_button.hide()
-	join_button.hide()
-	copy_button.show()
+	join_form.hide()
+	room_panel.show()
+	room_code_label.text = code
+	room_count_label.text = "%d / 2 players" % player_count
 	start_button.visible = is_host
 	start_button.disabled = player_count != 2
-	status.text = "Room %s  |  %d / 2 players" % [code, player_count]
+
 	if player_count == 1:
-		status.text += "  |  Waiting for your friend"
+		show_status("Waiting for your friend to join.")
 	elif not is_host:
-		status.text += "  |  Waiting for the host"
+		show_status("Waiting for the host to start the run.")
+	else:
+		show_status("Your friend joined. Start when you are ready.")
 	if start_button.visible and not start_button.disabled:
 		start_button.grab_focus()
 	else:
@@ -164,24 +205,26 @@ func on_room_changed(code: String, player_count: int, is_host: bool) -> void:
 
 func copy_invite() -> void:
 	DisplayServer.clipboard_set(FriendNetwork.invite_link(current_code))
-	status.text = "Invite copied." if OS.has_feature("web") else "Room code copied. Share it with the server address."
+	show_status("Invite copied." if OS.has_feature("web") else "Room code copied. Share it with the server address.")
+
+
+func show_status(message: String) -> void:
+	status.text = message
+	status.visible = not message.is_empty()
 
 
 func on_status(message: String) -> void:
 	active = false
 	selecting = false
 	hud.hide_upgrades()
+	hud.hide_run()
 	leave_button.hide()
 	lobby.show()
-	status.text = message
+	show_status(message)
+	room_panel.hide()
+	join_form.visible = fighters.is_empty()
 	if fighters.is_empty():
 		current_code = ""
-		endpoint_field.editable = true
-		code_field.editable = true
-		create_button.show()
-		join_button.show()
-		copy_button.hide()
-		start_button.hide()
 		create_button.grab_focus()
 
 
@@ -228,6 +271,7 @@ func on_match_state(state: Dictionary, seat: int) -> void:
 	if not active:
 		active = true
 		lobby.hide()
+		hud.show_run()
 		leave_button.show()
 		for index in members.size():
 			var fighter := Player.new()
