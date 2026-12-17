@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal restart_requested
 signal menu_requested
+signal friend_requested
 signal mode_selected(with_bot: bool)
 signal upgrade_selected(choice: Upgrade)
 
@@ -150,6 +151,12 @@ func build_mode_menu(parent: Control) -> void:
 	bot_button.pressed.connect(func() -> void: mode_selected.emit(true))
 	column.add_child(bot_button)
 
+	var friend_button := Button.new()
+	friend_button.text = "Play with a Friend"
+	friend_button.custom_minimum_size.y = 44
+	friend_button.pressed.connect(func() -> void: friend_requested.emit())
+	column.add_child(friend_button)
+
 
 func show_menu() -> void:
 	mode_overlay.show()
@@ -227,23 +234,30 @@ func hide_upgrades() -> void:
 
 
 func update_run(
-	remaining: float, health: int, maximum_health: int, kills: int, bot_health: int
+	remaining: float, health: int, maximum_health: int, kills: int, bot_health: int,
+	partner_name := "BOT"
 ) -> void:
 	var seconds := ceili(remaining)
 	timer_label.text = "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
 	health_label.text = "YOU   %d / %d" % [health, maximum_health] if health > 0 else "YOU   DOWN"
 	bot_health_label.visible = bot_health >= 0
-	bot_health_label.text = "BOT   %d / %d" % [bot_health, maximum_health] if bot_health > 0 else "BOT   DOWN"
+	var health_detail := "%d / %d" % [bot_health, maximum_health] if bot_health > 0 else "DOWN"
+	bot_health_label.text = "%s   %s" % [partner_name, health_detail]
 	health_bar.max_value = maximum_health
 	health_bar.value = health
 	kills_label.text = "%02d" % kills
 
 
-func show_results(won: bool, seconds: int, kills: int) -> void:
+func show_results(won: bool, seconds: int, kills: int, online := false) -> void:
+	restart_button.visible = not online
+	menu_button.text = "Leave room" if online else "Change mode"
 	result_title.text = "Yard secured" if won else "Signal lost"
 	result_detail.text = "%ds survived  /  %d eliminations" % [seconds, kills]
 	(results.get_parent() as ColorRect).show()
-	restart_button.grab_focus()
+	if online:
+		menu_button.grab_focus()
+	else:
+		restart_button.grab_focus()
 
 
 func panel() -> PanelContainer:

@@ -15,6 +15,15 @@ const CONTACT_RANGE_SQUARED := 0.75 * 0.75
 var chasers: Array[Node3D] = []
 var elapsed := 0.0
 var bot: Player
+var guest: Player
+var dedicated_match := false
+var replica := false
+var friend_inputs := [Vector2.ZERO, Vector2.ZERO]
+var input_deadlines := [0, 0]
+var pending_upgrades := [false, false]
+var upgrade_time := 0.0
+var recent_shots: Array = []
+var won_run := false
 var fighters: Array[Player] = []
 var started := false
 var level := 1
@@ -33,10 +42,25 @@ var hud := Hud.new()
 
 
 func _ready() -> void:
-	build_yard()
 	spawn_offset = randi_range(0, 3)
+	if dedicated_match or FriendNetwork.serving:
+		hud.free()
+		return
+
+	build_yard()
+	if replica:
+		hud.free()
+		player.hide()
+		return
+
+	var invite := FriendNetwork.browser_query()
+	if invite.has("room") and not FriendNetwork.invite_consumed:
+		FriendNetwork.invite_consumed = true
+		open_friend_game.call_deferred()
+		return
 	add_child(hud)
 	hud.mode_selected.connect(start_run)
+	hud.friend_requested.connect(open_friend_game)
 	hud.menu_requested.connect(restart_to_menu)
 	hud.restart_requested.connect(restart_run)
 	hud.upgrade_selected.connect(apply_upgrade)
@@ -48,6 +72,54 @@ func _ready() -> void:
 		start_run(restart_with_bot)
 	else:
 		hud.show_menu()
+
+
+func open_friend_game() -> void:
+	get_tree().change_scene_to_file("res://friend_game.tscn")
+
+
+func start_friend_match() -> void:
+	started = true
+	player.position.x = -1.25
+	guest = Player.new()
+	guest.alternate_color = true
+	guest.position.x = 1.25
+	add_child(guest)
+	fighters.append(player)
+	fighters.append(guest)
+
+
+func set_friend_input(seat: int, direction: Vector2) -> void:
+	friend_inputs[seat] = direction
+	input_deadlines[seat] = Time.get_ticks_msec() + 350
+
+
+func choose_friend_upgrade(seat: int, choice: Hud.Upgrade) -> void:
+	if not choosing_upgrade or not pending_upgrades[seat]:
+		return
+	pending_upgrades[seat] = false
+	upgrade_fighter(fighters[seat], choice)
+	choosing_upgrade = pending_upgrades.has(true)
+
+
+func friend_snapshot() -> Dictionary:
+	var members := []
+	for fighter in fighters:
+		members.append([fighter.position, fighter.model.rotation.y, fighter.health])
+	var enemies := []
+	for enemy in chasers:
+		enemies.append([enemy.get_instance_id(), enemy.position, enemy.rotation.y])
+	var tokens := []
+	for shard in shards:
+		tokens.append([shard.get_instance_id(), shard.position, 0.0])
+	var shots := recent_shots
+	recent_shots = []
+	return {
+		"fighters": members, "enemies": enemies, "shards": tokens, "shots": shots,
+		"remaining": RUN_LENGTH - elapsed, "kills": kills, "xp": xp, "level": level,
+		"goal": xp_goal, "pending": pending_upgrades.duplicate(), "upgrade_time": upgrade_time,
+		"finished": finished, "won": won_run
+	}
 
 
 func start_run(with_bot: bool) -> void:
@@ -102,7 +174,14 @@ func build_yard() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not started or finished or choosing_upgrade:
+	if not started or finished:
+		return
+	if choosing_upgrade:
+		if dedicated_match:
+			upgrade_time -= delta
+			if upgrade_time <= 0.0:
+				for seat in fighters.size():
+					choose_friend_upgrade(seat, Hud.Upgrade.DAMAGE)
 		return
 
 	elapsed = minf(RUN_LENGTH, elapsed + delta)
@@ -110,10 +189,15 @@ func _physics_process(delta: float) -> void:
 	if spawn_timer <= 0.0:
 		spawn_chaser()
 		spawn_timer = lerpf(2.3, 0.62, elapsed / RUN_LENGTH)
-		if bot:
+		if fighters.size() == 2:
 			spawn_timer *= COOP_SPAWN_INTERVAL_SCALE
 
-	if player.is_alive():
+	if dedicated_match:
+		var now := Time.get_ticks_msec()
+		for seat in fighters.size():
+			if fighters[seat].is_alive() and now < input_deadlines[seat]:
+				fighters[seat].move(friend_inputs[seat], delta)
+	elif player.is_alive():
 		player.move(Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down"), delta)
 	if bot and bot.is_alive():
 		bot.move(BotPilot.move_direction(bot, player, chasers, shards), delta)
@@ -135,8 +219,9 @@ func _physics_process(delta: float) -> void:
 			if enemy.position.distance_squared_to(fighter.position) < CONTACT_RANGE_SQUARED:
 				fighter.take_contact_hit()
 
-	update_hud()
-	var team_alive := player.is_alive() or (bot != null and bot.is_alive())
+	if not dedicated_match:
+		update_hud()
+	var team_alive := nearest_survivor(Vector3.ZERO) != null
 	if not team_alive or elapsed >= RUN_LENGTH:
 		finish_run(team_alive)
 		return
@@ -185,7 +270,12 @@ func fire_at_nearest(shooter: Player) -> void:
 		return
 
 	shooter.shot_timer = shooter.shot_interval
-	draw_shot(shooter.position + Vector3.UP * 0.47, target.position + Vector3.UP * 0.44, shooter.is_bot)
+	var from := shooter.position + Vector3.UP * 0.47
+	var toward := target.position + Vector3.UP * 0.44
+	if dedicated_match:
+		recent_shots.append([from, toward, shooter != player])
+	else:
+		draw_shot(from, toward, shooter.is_bot)
 	target.health -= shooter.shot_damage
 	if target.health <= 0:
 		drop_shard(target.position)
@@ -215,6 +305,13 @@ func collect_shards(delta: float) -> void:
 			xp -= xp_goal
 			xp_goal += 2
 			level += 1
+			if dedicated_match:
+				for seat in fighters.size():
+					pending_upgrades[seat] = fighters[seat].is_alive()
+				choosing_upgrade = true
+				upgrade_time = 8.0
+				return
+
 			var bot_upgrade := ""
 			if bot and bot.is_alive():
 				var choice := ((level - 2) % Hud.UPGRADE_NAMES.size()) as Hud.Upgrade
@@ -228,7 +325,8 @@ func collect_shards(delta: float) -> void:
 				hud.show_upgrades(level, bot_upgrade)
 				return
 
-		hud.update_xp(level, xp, xp_goal)
+		if not dedicated_match:
+			hud.update_xp(level, xp, xp_goal)
 
 
 func apply_upgrade(choice: Hud.Upgrade) -> void:
@@ -267,7 +365,9 @@ func draw_shot(from: Vector3, toward: Vector3, from_bot: bool) -> void:
 
 func finish_run(won: bool) -> void:
 	finished = true
-	hud.show_results(won, floori(elapsed), kills)
+	won_run = won
+	if not dedicated_match:
+		hud.show_results(won, floori(elapsed), kills)
 
 
 func restart_run() -> void:

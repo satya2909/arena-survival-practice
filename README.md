@@ -12,6 +12,26 @@ Eliminations drop purple XP shards. Move near them to collect them. On level-up,
 
 In bot co-op, the purple teammate moves and fights on its own. Both fighters collect XP for the team. At level-up, the bot chooses its own upgrade and the run pauses while you choose yours. You win if either teammate survives all 60 seconds.
 
+## Play with a friend
+
+Start the room server from the project directory with Godot 4.8:
+
+```powershell
+godot --headless --path . -- --serve --port 8910
+```
+
+Open **Play with a Friend** in two game windows and enter the same server address. Use `ws://127.0.0.1:8910` when both windows are on the server PC. On a LAN, use the server PC's reachable LAN address and port.
+
+1. The host selects **Create room** and shares the server address and six-character code.
+2. The friend enters the code and selects **Join room**.
+3. The host selects **Start run** once both players are in the lobby.
+
+Both players share XP and choose their own upgrades. At a level-up, the match waits up to eight seconds before granting Power to anyone who hasn't picked. Either surviving player can win the run.
+
+### Browser invites over the internet
+
+Host the exported game over HTTPS and run the Godot room server on a reachable host. Route `wss://your-game-host/relay-yard` to the room server through a reverse proxy with WebSocket upgrades enabled. The browser build defaults to that path on its own host. If the server uses a different host or path, put the full `wss://` address in the lobby's server field. **Copy invite link** includes both the address and room code. Friends can open it and select **Join room**.
+
 ## Browser build
 
 In Godot 4.8, open **Editor > Manage Export Templates** and install the matching templates. Open **Project > Export**, select **Web**, click **Export Project**, and save to `builds/web/index.html`.
@@ -29,6 +49,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory builds/web
 - [x] Health, timer, and elimination HUD with results and restart.
 - [x] XP and upgrades.
 - [x] Local co-op with a bot teammate.
-- [ ] Online friend rooms.
+- [x] Two-player friend rooms and shared survival matches.
+- [ ] Public room server deployment and external playtest.
 - [x] Browser export preset.
 - [ ] Browser playtest.
