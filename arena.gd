@@ -1,29 +1,29 @@
 extends Node3D
 
 const Geometry = preload("res://geometry.gd")
-const LIMIT := Vector2(12.0, 8.0)
-
 const Player = preload("res://player.gd")
+const LIMIT := Player.BOUNDS
+const BotPilot = preload("res://bot_pilot.gd")
 const Chaser = preload("res://chaser.gd")
 const Hud = preload("res://hud.gd")
 const XpShard = preload("res://xp_shard.gd")
 const RUN_LENGTH := 60.0
-const MAX_HEALTH := 5
+const RESTART_MODE := &"relay_yard_restart_with_bot"
+const COOP_SPAWN_INTERVAL_SCALE := 0.78
+const CONTACT_RANGE_SQUARED := 0.75 * 0.75
 
 var chasers: Array[Node3D] = []
 var elapsed := 0.0
-var health := MAX_HEALTH
+var bot: Player
+var fighters: Array[Player] = []
+var started := false
 var level := 1
 var xp := 0
 var xp_goal := 3
-var shot_damage := 1
-var shot_interval := 0.44
 var choosing_upgrade := false
 var shards: Array[XpShard] = []
 var kills := 0
 var spawn_timer := 0.65
-var shot_timer := 0.0
-var hit_timer := 0.0
 var spawn_count := 0
 var spawn_offset := 0
 var finished := false
@@ -36,10 +36,41 @@ func _ready() -> void:
 	build_yard()
 	spawn_offset = randi_range(0, 3)
 	add_child(hud)
+	hud.mode_selected.connect(start_run)
+	hud.menu_requested.connect(restart_to_menu)
 	hud.restart_requested.connect(restart_run)
 	hud.upgrade_selected.connect(apply_upgrade)
 	hud.update_xp(level, xp, xp_goal)
-	hud.update_run(RUN_LENGTH, health, MAX_HEALTH, kills)
+	update_hud()
+	if get_tree().has_meta(RESTART_MODE):
+		var restart_with_bot: bool = get_tree().get_meta(RESTART_MODE)
+		get_tree().remove_meta(RESTART_MODE)
+		start_run(restart_with_bot)
+	else:
+		hud.show_menu()
+
+
+func start_run(with_bot: bool) -> void:
+	if started:
+		return
+	started = true
+	fighters.append(player)
+	if with_bot:
+		player.position.x = -1.25
+		bot = Player.new()
+		bot.is_bot = true
+		bot.position.x = 1.25
+		add_child(bot)
+		fighters.append(bot)
+	hud.hide_menu()
+	update_hud()
+
+
+func update_hud() -> void:
+	hud.update_run(
+		RUN_LENGTH - elapsed, player.health, Player.MAX_HEALTH, kills,
+		bot.health if bot else -1
+	)
 
 
 func build_yard() -> void:
@@ -71,36 +102,58 @@ func build_yard() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if finished or choosing_upgrade:
+	if not started or finished or choosing_upgrade:
 		return
 
 	elapsed = minf(RUN_LENGTH, elapsed + delta)
 	spawn_timer -= delta
-	shot_timer -= delta
-	hit_timer -= delta
-
 	if spawn_timer <= 0.0:
 		spawn_chaser()
 		spawn_timer = lerpf(2.3, 0.62, elapsed / RUN_LENGTH)
-	if shot_timer <= 0.0:
-		fire_at_nearest()
+		if bot:
+			spawn_timer *= COOP_SPAWN_INTERVAL_SCALE
 
-	var touched := false
+	if player.is_alive():
+		player.move(Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down"), delta)
+	if bot and bot.is_alive():
+		bot.move(BotPilot.move_direction(bot, player, chasers, shards), delta)
+
+	for fighter in fighters:
+		if not fighter.is_alive():
+			continue
+		fighter.shot_timer -= delta
+		fighter.hit_timer -= delta
+		if fighter.shot_timer <= 0.0:
+			fire_at_nearest(fighter)
+
 	for enemy: Chaser in chasers:
-		enemy.pursue(player.position, chasers, delta)
-		touched = touched or enemy.position.distance_squared_to(player.position) < 0.75 * 0.75
-	if touched and hit_timer <= 0.0:
-		health -= 1
-		hit_timer = 0.85
-		player.scale = Vector3.ONE * 0.78
-		var recoil := create_tween()
-		recoil.tween_property(player, "scale", Vector3.ONE, 0.23)
+		var target := nearest_survivor(enemy.position)
+		if target == null:
+			break
+		enemy.pursue(target.position, chasers, delta)
+		for fighter in fighters:
+			if enemy.position.distance_squared_to(fighter.position) < CONTACT_RANGE_SQUARED:
+				fighter.take_contact_hit()
 
-	hud.update_run(RUN_LENGTH - elapsed, health, MAX_HEALTH, kills)
-	if health <= 0 or elapsed >= RUN_LENGTH:
-		finish_run(health > 0)
+	update_hud()
+	var team_alive := player.is_alive() or (bot != null and bot.is_alive())
+	if not team_alive or elapsed >= RUN_LENGTH:
+		finish_run(team_alive)
 		return
 	collect_shards(delta)
+
+
+func nearest_survivor(from: Vector3) -> Player:
+	var nearest: Player
+	var best_distance := INF
+	for fighter in fighters:
+		if not fighter.is_alive():
+			continue
+		var squared_distance := from.distance_squared_to(fighter.position)
+		if squared_distance < best_distance:
+			best_distance = squared_distance
+			nearest = fighter
+	return nearest
 
 
 func spawn_chaser() -> void:
@@ -119,11 +172,11 @@ func spawn_chaser() -> void:
 	chasers.append(enemy)
 
 
-func fire_at_nearest() -> void:
+func fire_at_nearest(shooter: Player) -> void:
 	var target: Chaser
 	var distance_limit := 7.5 * 7.5
 	for enemy: Chaser in chasers:
-		var distance := player.position.distance_squared_to(enemy.position)
+		var distance := shooter.position.distance_squared_to(enemy.position)
 		if distance < distance_limit:
 			target = enemy
 			distance_limit = distance
@@ -131,9 +184,9 @@ func fire_at_nearest() -> void:
 	if target == null:
 		return
 
-	shot_timer = shot_interval
-	draw_shot(player.position + Vector3.UP * 0.47, target.position + Vector3.UP * 0.44)
-	target.health -= shot_damage
+	shooter.shot_timer = shooter.shot_interval
+	draw_shot(shooter.position + Vector3.UP * 0.47, target.position + Vector3.UP * 0.44, shooter.is_bot)
+	target.health -= shooter.shot_damage
 	if target.health <= 0:
 		drop_shard(target.position)
 		chasers.erase(target)
@@ -151,7 +204,8 @@ func drop_shard(at: Vector3) -> void:
 func collect_shards(delta: float) -> void:
 	for index in range(shards.size() - 1, -1, -1):
 		var shard := shards[index]
-		if not shard.try_collect(player.position, delta):
+		var collector := nearest_survivor(shard.position)
+		if collector == null or not shard.try_collect(collector.position, delta):
 			continue
 		shards.remove_at(index)
 		shard.queue_free()
@@ -161,11 +215,18 @@ func collect_shards(delta: float) -> void:
 			xp -= xp_goal
 			xp_goal += 2
 			level += 1
-			choosing_upgrade = true
-			get_tree().paused = true
-			hud.update_xp(level, xp, xp_goal)
-			hud.show_upgrades(level)
-			return
+			var bot_upgrade := ""
+			if bot and bot.is_alive():
+				var choice := ((level - 2) % Hud.UPGRADE_NAMES.size()) as Hud.Upgrade
+				upgrade_fighter(bot, choice)
+				bot_upgrade = Hud.UPGRADE_NAMES[choice]
+
+			if player.is_alive():
+				choosing_upgrade = true
+				get_tree().paused = true
+				hud.update_xp(level, xp, xp_goal)
+				hud.show_upgrades(level, bot_upgrade)
+				return
 
 		hud.update_xp(level, xp, xp_goal)
 
@@ -174,27 +235,29 @@ func apply_upgrade(choice: Hud.Upgrade) -> void:
 	if not choosing_upgrade or finished:
 		return
 
-	match choice:
-		Hud.Upgrade.DAMAGE:
-			shot_damage += 1
-		Hud.Upgrade.FIRE_RATE:
-			shot_interval *= 0.8
-			shot_timer = minf(shot_timer, shot_interval)
-		Hud.Upgrade.MOVEMENT:
-			player.speed += 0.9
-		_:
-			return
-
+	upgrade_fighter(player, choice)
 	choosing_upgrade = false
 	hud.hide_upgrades()
 	get_tree().paused = false
 
 
-func draw_shot(from: Vector3, toward: Vector3) -> void:
+func upgrade_fighter(fighter: Player, choice: Hud.Upgrade) -> void:
+	match choice:
+		Hud.Upgrade.DAMAGE:
+			fighter.shot_damage += 1
+		Hud.Upgrade.FIRE_RATE:
+			fighter.shot_interval *= 0.8
+			fighter.shot_timer = minf(fighter.shot_timer, fighter.shot_interval)
+		Hud.Upgrade.MOVEMENT:
+			fighter.speed += 0.9
+
+
+func draw_shot(from: Vector3, toward: Vector3, from_bot: bool) -> void:
 	var distance := from.distance_to(toward)
 	if distance < 0.02:
 		return
-	var tracer := Geometry.box(self, from.lerp(toward, 0.5), Vector3(0.055, 0.055, distance), Color("#a2ffe2"), true)
+	var tint := Color("#c7b9ff") if from_bot else Color("#a2ffe2")
+	var tracer := Geometry.box(self, from.lerp(toward, 0.5), Vector3(0.055, 0.055, distance), tint, true)
 	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	tracer.look_at(toward)
 	var flash := create_tween()
@@ -204,9 +267,13 @@ func draw_shot(from: Vector3, toward: Vector3) -> void:
 
 func finish_run(won: bool) -> void:
 	finished = true
-	player.set_physics_process(false)
 	hud.show_results(won, floori(elapsed), kills)
 
 
 func restart_run() -> void:
+	get_tree().set_meta(RESTART_MODE, bot != null)
+	restart_to_menu()
+
+
+func restart_to_menu() -> void:
 	get_tree().reload_current_scene()
