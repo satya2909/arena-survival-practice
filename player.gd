@@ -8,6 +8,7 @@ const MAX_HEALTH := 5
 const HIT_COOLDOWN := 0.85
 
 var is_bot := false
+var alternate_color := false
 var health := MAX_HEALTH
 var shot_damage := 1
 var shot_interval := 0.44
@@ -21,8 +22,8 @@ func _ready() -> void:
 	if not is_bot:
 		bind_movement()
 	add_child(model)
-	var hull := Color("#7d80d1") if is_bot else Color("#5ebdb8")
-	var visor := Color("#d4c7ff") if is_bot else Color("#b7e7dd")
+	var hull := Color("#7d80d1") if is_bot or alternate_color else Color("#5ebdb8")
+	var visor := Color("#d4c7ff") if is_bot or alternate_color else Color("#b7e7dd")
 	Geometry.cylinder(model, Vector3(0, 0.38, 0), 0.31, 0.50, 0.65, 6, hull)
 	Geometry.box(model, Vector3(0, 0.77, 0), Vector3(0.45, 0.28, 0.37), visor)
 	Geometry.box(model, Vector3(0, 0.78, -0.195), Vector3(0.34, 0.10, 0.035), Color("#0c3d4c"), true)
