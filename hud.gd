@@ -1,9 +1,13 @@
 extends CanvasLayer
 
 signal restart_requested
+signal menu_requested
+signal mode_selected(with_bot: bool)
 signal upgrade_selected(choice: Upgrade)
 
 enum Upgrade { DAMAGE, FIRE_RATE, MOVEMENT }
+
+const UPGRADE_NAMES := ["Power", "Rapid Fire", "Fleet Feet"]
 
 const INK := Color("#dceeea")
 const MINT := Color("#85ebd0")
@@ -11,6 +15,12 @@ const DIM := Color("#94b5ba")
 const SURFACE := Color("#101e2a")
 const BORDER := Color("#385761")
 
+var mode_overlay: ColorRect
+var solo_button: Button
+var bot_button: Button
+var menu_button: Button
+var bot_health_label: Label
+var bot_upgrade_label: Label
 var xp_label: Label
 var xp_bar: ProgressBar
 var upgrade_overlay: ColorRect
@@ -39,7 +49,7 @@ func _ready() -> void:
 	bar.offset_left = 24
 	bar.offset_top = 20
 	bar.offset_right = -24
-	bar.offset_bottom = 103
+	bar.offset_bottom = 114
 
 	var box := HBoxContainer.new()
 	bar.add_child(box)
@@ -60,6 +70,8 @@ func _ready() -> void:
 	health_bar.add_theme_stylebox_override("background", style(BORDER, BORDER, 2))
 	health_bar.add_theme_stylebox_override("fill", style(MINT, MINT, 2))
 	left.add_child(health_bar)
+	bot_health_label = label("", 12, Color("#c7b9ff"))
+	left.add_child(bot_health_label)
 
 	timer_label = label("", 29, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	middle.add_child(timer_label)
@@ -103,7 +115,49 @@ func _ready() -> void:
 	restart_button.custom_minimum_size.y = 42
 	restart_button.pressed.connect(func() -> void: restart_requested.emit())
 	summary.add_child(restart_button)
+	menu_button = Button.new()
+	menu_button.text = "Change mode"
+	menu_button.custom_minimum_size.y = 38
+	menu_button.pressed.connect(func() -> void: menu_requested.emit())
+	summary.add_child(menu_button)
 	build_upgrades(ui)
+	build_mode_menu(ui)
+
+
+func build_mode_menu(parent: Control) -> void:
+	mode_overlay = make_overlay(parent)
+	var center := CenterContainer.new()
+	mode_overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var card := panel()
+	card.custom_minimum_size.x = 410
+	center.add_child(card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 12)
+	card.add_child(column)
+	column.add_child(label("Relay Yard", 36, MINT, HORIZONTAL_ALIGNMENT_CENTER))
+	column.add_child(label("Survive 60 seconds", 16, DIM, HORIZONTAL_ALIGNMENT_CENTER))
+
+	solo_button = Button.new()
+	solo_button.text = "Play Solo"
+	solo_button.custom_minimum_size.y = 44
+	solo_button.pressed.connect(func() -> void: mode_selected.emit(false))
+	column.add_child(solo_button)
+
+	bot_button = Button.new()
+	bot_button.text = "Play with a Bot"
+	bot_button.custom_minimum_size.y = 44
+	bot_button.pressed.connect(func() -> void: mode_selected.emit(true))
+	column.add_child(bot_button)
+
+
+func show_menu() -> void:
+	mode_overlay.show()
+	solo_button.grab_focus()
+
+
+func hide_menu() -> void:
+	mode_overlay.hide()
 
 
 func make_overlay(parent: Control) -> ColorRect:
@@ -129,6 +183,8 @@ func build_upgrades(parent: Control) -> void:
 	upgrade_title = label("", 32, MINT, HORIZONTAL_ALIGNMENT_CENTER)
 	column.add_child(upgrade_title)
 	column.add_child(label("CHOOSE AN UPGRADE", 13, DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	bot_upgrade_label = label("", 13, Color("#c7b9ff"), HORIZONTAL_ALIGNMENT_CENTER)
+	column.add_child(bot_upgrade_label)
 	var options := {
 		Upgrade.DAMAGE: "1   Power   /   +1 damage per shot",
 		Upgrade.FIRE_RATE: "2   Rapid Fire   /   20% shorter cooldown",
@@ -158,8 +214,10 @@ func update_xp(level: int, collected: int, goal: int) -> void:
 	xp_bar.value = collected
 
 
-func show_upgrades(level: int) -> void:
+func show_upgrades(level: int, bot_upgrade: String) -> void:
 	upgrade_title.text = "Level %d" % level
+	bot_upgrade_label.visible = not bot_upgrade.is_empty()
+	bot_upgrade_label.text = "BOT CHOSE " + bot_upgrade.to_upper()
 	upgrade_overlay.show()
 	upgrade_buttons[0].grab_focus()
 
@@ -168,10 +226,14 @@ func hide_upgrades() -> void:
 	upgrade_overlay.hide()
 
 
-func update_run(remaining: float, health: int, maximum_health: int, kills: int) -> void:
+func update_run(
+	remaining: float, health: int, maximum_health: int, kills: int, bot_health: int
+) -> void:
 	var seconds := ceili(remaining)
 	timer_label.text = "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
-	health_label.text = "HEALTH   %d / %d" % [health, maximum_health]
+	health_label.text = "YOU   %d / %d" % [health, maximum_health] if health > 0 else "YOU   DOWN"
+	bot_health_label.visible = bot_health >= 0
+	bot_health_label.text = "BOT   %d / %d" % [bot_health, maximum_health] if bot_health > 0 else "BOT   DOWN"
 	health_bar.max_value = maximum_health
 	health_bar.value = health
 	kills_label.text = "%02d" % kills
